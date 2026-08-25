@@ -31,3 +31,14 @@ export function formatDateTime(value: string | null): string {
     timeStyle: "short",
   });
 }
+
+export const STALE_THRESHOLD_HOURS = 24;
+
+export function isStale(
+  value: string | null,
+  thresholdHours = STALE_THRESHOLD_HOURS
+): boolean {
+  if (!value) return true;
+  const ageMs = Date.now() - new Date(value).getTime();
+  return ageMs > thresholdHours * 60 * 60 * 1000;
+}
