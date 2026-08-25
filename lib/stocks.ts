@@ -52,6 +52,18 @@ export interface StockQueryResult {
   lastUpdated: string | null;
 }
 
+export interface ExchangeCount {
+  exchange: string;
+  count: number;
+}
+
+export interface IngestionStats {
+  totalStocks: number;
+  byExchange: ExchangeCount[];
+  lastUpdated: string | null;
+  oldestUpdated: string | null;
+}
+
 const STOCK_COLUMNS =
   "symbol, name, exchange, sector, industry, market_cap, price, change, change_percent, volume, pe, beta, quote_updated_at";
 
@@ -98,5 +110,50 @@ export async function queryStocks(filters: StockFilters): Promise<StockQueryResu
     rows: (data ?? []) as Stock[],
     count: count ?? 0,
     lastUpdated: latest?.quote_updated_at ?? null,
+  };
+}
+
+export async function getIngestionStats(): Promise<IngestionStats> {
+  const supabase = getSupabaseClient();
+
+  const baseQuery = () =>
+    supabase
+      .from("stocks")
+      .select("*", { count: "exact", head: true })
+      .eq("is_actively_trading", true)
+      .eq("is_etf", false);
+
+  const [{ count: totalStocks }, ...exchangeResults] = await Promise.all([
+    baseQuery(),
+    ...EXCHANGES.map((exchange) =>
+      baseQuery()
+        .eq("exchange", exchange)
+        .then((res) => ({ exchange, count: res.count ?? 0 }))
+    ),
+  ]);
+
+  const { data: latest } = await supabase
+    .from("stocks")
+    .select("quote_updated_at")
+    .eq("is_actively_trading", true)
+    .eq("is_etf", false)
+    .order("quote_updated_at", { ascending: false, nullsFirst: false })
+    .limit(1)
+    .maybeSingle();
+
+  const { data: oldest } = await supabase
+    .from("stocks")
+    .select("quote_updated_at")
+    .eq("is_actively_trading", true)
+    .eq("is_etf", false)
+    .order("quote_updated_at", { ascending: true, nullsFirst: false })
+    .limit(1)
+    .maybeSingle();
+
+  return {
+    totalStocks: totalStocks ?? 0,
+    byExchange: exchangeResults,
+    lastUpdated: latest?.quote_updated_at ?? null,
+    oldestUpdated: oldest?.quote_updated_at ?? null,
   };
 }
